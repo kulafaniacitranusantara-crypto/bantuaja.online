@@ -677,7 +677,7 @@ reg('kategori', 'Kategori Jasa', null, async (p, v) => {
       const sv = h.services.filter(s => s.categoryId === c.id);
       return '<div class="bb-card"><div class="row-flex gap-3"><span class="logo-mark"><i class="bi ' + E(c.ikon) + '"></i></span><div class="grow">' +
         '<h2 style="font-size:16px">' + E(c.nama) + '</h2><div class="small muted">' + E(c.deskripsi) + '</div></div></div><div class="mt-3">' +
-        (sv.length ? sv.map(s => '<div class="list-row" data-go="pesanBaru" data-kat="' + c.id + '" data-svc="' + s.id + '"><span class="ic"><i class="bi ' + E(s.ikon || c.ikon) + '"></i></span><div class="grow">' +
+        (sv.length ? sv.map(s => '<div class="list-row" data-go="pesananBaru" data-kat="' + c.id + '" data-svc="' + s.id + '"><span class="ic"><i class="bi ' + E(s.ikon || c.ikon) + '"></i></span><div class="grow">' +
           '<div style="color:var(--tx);font-weight:700">' + E(s.nama) + '</div><div class="small muted">' + E(s.deskripsi) + (s.estimasi ? ' · ' + E(s.estimasi) : '') + '</div></div>' +
           '<div style="text-align:right"><div class="price" style="font-size:14px">' + (s.tarifMin ? rp(s.tarifMin) + (s.tarifMax > s.tarifMin ? '–' + rpShort(s.tarifMax).replace('Rp ', '') : '') : 'Penawaran') +
           '</div><div class="tiny muted">/' + E(s.satuan) + '</div></div></div>').join('') : '<div class="small muted">Layanan akan segera ditambahkan.</div>') +
@@ -799,7 +799,6 @@ ACT.newComplaint = async d => {
   });
 };
 
-// [Lanjut ke Bagian 2: autentikasi, pendaftaran, pelanggan, dan detail pesanan]
 // ============================================================
 // BAGIAN 2 — Autentikasi, pendaftaran, pelanggan, dan detail pesanan
 // ============================================================
@@ -1292,7 +1291,6 @@ ACT.cancelOrder = async d => {
   catch (e) { toastErr(e); }
 };
 
-// [Lanjut ke Bagian 3: mitra dan pemilih ikon]
 // ============================================================
 // BAGIAN 3 — Mitra dan pemilih ikon
 // ============================================================
@@ -1542,19 +1540,24 @@ ACT.mitraCsv = () => downloadCsv('transaksi-mitra.csv',
   [['Kode', 'Pekerjaan', 'Tanggal', 'Metode', 'Nilai', 'Komisi', 'Status Komisi']]
     .concat((S.mitraRows || []).map(t => [t.kode, t.judul, t.createdAt, t.metode, t.nilai, t.komisi, t.statusKomisi])));
 
-/** Profil & keahlian mitra: kategori, sub layanan (checkbox), dan keahlian baru yang menunggu persetujuan. */
+/** Profil & keahlian mitra: kategori, sub layanan (checkbox), dan keahlian baru yang menunggu persetujuan.
+    Pesanan berjalan mengunci kategori dan keahlian terkait agar tidak bisa dilepas. */
 reg('mitraProfil', 'Profil & Keahlian', [R.MIT], async (p, v) => {
   const d = await api('partner.get'), pr = d.profil;
   S.pFoto = null;
   S.pCats = d.categories; S.pLayanan = d.layanan;
   S.pKat = d.kategoriId.slice(); S.pSvc = d.pilihanLayanan.slice(); S.pUsul = d.usulanSaya.slice();
+  S.pTerkunci = d.terkunci || {};
   v.innerHTML = '<h1 class="title-lg mb-3">Profil & Keahlian</h1>' +
     (pr.catatanAdmin && pr.statusVerifikasi !== 'Terverifikasi' ? note('bi-chat-square-text', '<b>Catatan admin:</b> ' + E(pr.catatanAdmin), 'err mb-3') + '<div class="mb-3"></div>' : '') +
+    note('bi-lock', '<b>Keahlian dengan pesanan berjalan tidak dapat dilepas.</b> Tanda <span class="bdg warn">Pesanan berjalan</span> menunjukkan kategori atau keahlian yang masih dipakai. Selesaikan atau minta admin membatalkan pesanan tersebut terlebih dahulu.', 'mb-3') +
+    '<div class="mb-3"></div>' +
     '<div class="two-col" style="align-items:start"><form id="mp" novalidate>' +
     card('<div class="row-flex between mb-3"><b style="color:var(--tx)">Data Keahlian</b>' + vStat(pr.statusVerifikasi) + '</div>' +
       '<div class="row-flex gap-3 mb-3">' + avatar(S.user.nama, pr.fotoThumb, 'lg') +
       '<label class="btn-gh btn-sm" style="cursor:pointer"><i class="bi bi-camera"></i> Ganti foto profil<input type="file" id="pfoto" accept="image/jpeg,image/png,image/webp" hidden></label></div>' +
-      fieldHtml({ name: 'keahlian', label: 'Keahlian utama', req: true, value: pr.keahlian, max: 150, ph: 'Contoh: Tukang Kayu & Konstruksi Ringan' }) +
+      '<div class="small muted mb-2">Keahlian Anda disusun otomatis dari sub layanan yang dipilih di bawah.</div>' +
+      '<div id="pKeahlianPrev" class="note mb-3"></div>' +
       fieldHtml({ name: 'tarifMulai', label: 'Tarif mulai (Rp)', type: 'number', min: 0, step: 1000, value: pr.tarifMulai || '' }) +
       fieldHtml({ name: 'bio', label: 'Tentang Anda', type: 'textarea', max: 600, value: pr.bio, ph: 'Pengalaman, spesialisasi, peralatan' }) +
       '<div class="fld"><label>Kategori keahlian <span style="color:var(--err)">*</span></label><div class="chips" id="pKatBox" style="flex-wrap:wrap"></div></div>' +
@@ -1581,7 +1584,7 @@ reg('mitraProfil', 'Profil & Keahlian', [R.MIT], async (p, v) => {
   bindForm($('#mp'), async val => {
     const usulan = S.pUsul.filter(x => !x.id).map(x => ({ categoryId: x.categoryId, nama: x.nama }));
     await api('partner.save', {
-      keahlian: val.keahlian, bio: val.bio, tarifMulai: val.tarifMulai,
+      bio: val.bio, tarifMulai: val.tarifMulai,
       categoryIds: S.pKat, serviceIds: S.pSvc, usulan: usulan, foto: S.pFoto
     });
     toast('Profil disimpan.' + (usulan.length ? ' Keahlian baru menunggu persetujuan admin kecamatan.' : ''), 'ok');
@@ -1589,39 +1592,90 @@ reg('mitraProfil', 'Profil & Keahlian', [R.MIT], async (p, v) => {
   });
 }, 'mitraProfil');
 
+/** Data satu keahlian (aktif, atau usulan milik mitra) berdasarkan ID. */
+function svcInfo(id) {
+  const a = S.pLayanan.filter(s => s.id === id)[0];
+  if (a) return a;
+  const u = S.pUsul.filter(x => x.id === id)[0];
+  return u ? { id: u.id, nama: u.nama, categoryId: u.categoryId, satuan: 'sesi', tarifMin: 0, pending: u.status === 'Usulan' } : null;
+}
+/** Pratinjau keahlian yang akan tampil di profil publik, dan daftar yang masih menunggu persetujuan. */
+function updateKeahlianPrev() {
+  const el = $('#pKeahlianPrev'); if (!el) return;
+  const picked = S.pSvc.map(svcInfo).filter(Boolean);
+  const aktif = picked.filter(s => !s.pending).map(s => s.nama);
+  const tunggu = picked.filter(s => s.pending).map(s => s.nama)
+    .concat(S.pUsul.filter(x => !x.id).map(x => x.nama));
+  el.innerHTML = '<div><b>Keahlian di profil publik:</b> ' + (aktif.length ? E(aktif.join(', ')) : '<span class="muted">belum ada</span>') +
+    (tunggu.length ? '<div class="small muted mt-1">Menunggu persetujuan admin: ' + E(tunggu.join(', ')) +
+      '. Akan tampil di profil setelah disetujui.</div>' : '') + '</div>';
+}
+/** Label kunci untuk kategori/keahlian yang masih dipakai pesanan berjalan. */
+function kunciBadge(key) {
+  const k = (S.pTerkunci || {})[key];
+  return k && k.length ? '<span class="bdg warn"><i class="bi bi-lock-fill"></i> Pesanan berjalan: ' + E(k.join(', ')) + '</span>' : '';
+}
 /** Gambar ulang kategori dan sub layanan sesuai pilihan saat ini. */
 function drawSkills() {
-  $('#pKatBox').innerHTML = S.pCats.map(c => '<button type="button" class="chip ' + (S.pKat.indexOf(c.id) >= 0 ? 'on' : '') +
-    '" data-act="pKat" data-id="' + c.id + '"><i class="bi ' + E(c.ikon) + '"></i> ' + E(c.nama) + '</button>').join('');
+  $('#pKatBox').innerHTML = S.pCats.map(c => {
+    const kunci = (S.pTerkunci || {})['cat:' + c.id];
+    return '<button type="button" class="chip ' + (S.pKat.indexOf(c.id) >= 0 ? 'on' : '') + '" data-act="pKat" data-id="' + c.id + '"' +
+      (kunci && kunci.length ? ' title="Masih ada pesanan berjalan"' : '') + '>' +
+      (kunci && kunci.length ? '<i class="bi bi-lock-fill"></i> ' : '') +
+      '<i class="bi ' + E(c.ikon) + '"></i> ' + E(c.nama) + '</button>';
+  }).join('');
   $('#pSkill').innerHTML = S.pKat.map(cid => {
     const cat = S.pCats.filter(c => c.id === cid)[0];
-    const subs = S.pLayanan.filter(s => s.categoryId === cid);
-    const usul = S.pUsul.filter(x => x.categoryId === cid);
-    return card('<div class="row-flex between mb-2"><b style="color:var(--tx)">' + E(cat.nama) + '</b><span class="small muted">Pilih keahlian</span></div>' +
-      (subs.length ? subs.map(s => '<label class="chk" style="padding:6px 0"><input type="checkbox" data-act="pSvc" data-id="' + s.id + '" ' +
-        (S.pSvc.indexOf(s.id) >= 0 ? 'checked' : '') + '><span><b style="color:var(--tx)">' + E(s.nama) + '</b>' +
-        (s.tarifMin ? '<br><span class="small muted">mulai ' + rp(s.tarifMin) + '/' + E(s.satuan) + '</span>' : '') + '</span></label>').join('') :
-        '<div class="small muted">Belum ada sub layanan di kategori ini.</div>') +
+    const aktif = S.pLayanan.filter(s => s.categoryId === cid)
+      .map(s => ({ id: s.id, nama: s.nama, label: s.tarifMin ? 'mulai ' + rp(s.tarifMin) + '/' + s.satuan : '' }));
+    const pending = S.pUsul.filter(x => x.id && x.status === 'Usulan' && x.categoryId === cid)
+      .map(x => ({ id: x.id, nama: x.nama, label: 'menunggu persetujuan admin' }));
+    const pilihan = aktif.concat(pending);
+    const lokal = S.pUsul.filter(x => !x.id && x.categoryId === cid);
+    const ditolak = S.pUsul.filter(x => x.id && x.status === 'Ditolak' && x.categoryId === cid);
+    return card('<div class="row-flex between wrap gap-2 mb-2"><b style="color:var(--tx)">' + E(cat.nama) + '</b>' + kunciBadge('cat:' + cid) +
+      '<span class="small muted" style="margin-left:auto">Boleh pilih lebih dari satu</span></div>' +
+      (pilihan.length ? pilihan.map(s => {
+        const kunci = (S.pTerkunci || {})['svc:' + s.id];
+        const terkunci = !!(kunci && kunci.length);
+        return '<label class="chk" style="padding:6px 0"><input type="checkbox" data-act="pSvc" data-id="' + s.id + '" ' +
+          (S.pSvc.indexOf(s.id) >= 0 ? 'checked' : '') + '><span><b style="color:var(--tx)">' + E(s.nama) + '</b>' +
+          (terkunci ? ' ' + kunciBadge('svc:' + s.id) : '') +
+          (s.label ? '<br><span class="small muted">' + E(s.label) + '</span>' : '') + '</span></label>';
+      }).join('') :
+        '<div class="small muted">Belum ada keahlian di kategori ini.</div>') +
       '<hr class="hr"><div class="small muted mb-1">Keahlian tidak ada di daftar? Tulis sendiri:</div>' +
       '<div class="row-flex gap-2"><input class="inp" id="us_' + cid + '" maxlength="100" placeholder="Contoh: Pasang Water Heater">' +
       '<button type="button" class="btn-gh btn-sm" data-act="pUsulAdd" data-id="' + cid + '">+ Tambah</button></div>' +
-      (usul.length ? '<div class="row-flex gap-2 wrap mt-2">' + usul.map(x => x.id
-        ? bdg(x.nama + (x.status === 'Ditolak' ? ' (ditolak)' : ' (menunggu persetujuan)'), x.status === 'Ditolak' ? 'err' : 'warn')
-        : bdg(x.nama + ' (baru, akan dikirim)', 'gold')).join('') + '</div>' : ''));
+      ((lokal.length || ditolak.length) ? '<div class="row-flex gap-2 wrap mt-2">' +
+        lokal.map(x => bdg(x.nama + ' (baru, dikirim saat simpan)', 'gold')).join('') +
+        ditolak.map(x => bdg(x.nama + ' (ditolak)', 'err')).join('') + '</div>' : ''));
   }).join('');
+  updateKeahlianPrev();
 }
 ACT.pKat = d => {
   const i = S.pKat.indexOf(d.id);
   if (i >= 0) {
+    const kunci = (S.pTerkunci || {})['cat:' + d.id];
+    if (kunci && kunci.length) {
+      return toast('Kategori ini masih memiliki pesanan berjalan (' + kunci.join(', ') + '). Selesaikan atau minta admin membatalkannya dulu.', 'err');
+    }
     S.pKat.splice(i, 1);
-    S.pSvc = S.pSvc.filter(sid => { const s = S.pLayanan.filter(x => x.id === sid)[0]; return s && s.categoryId !== d.id; });
+    S.pSvc = S.pSvc.filter(sid => { const s = svcInfo(sid); return s && s.categoryId !== d.id; });
     S.pUsul = S.pUsul.filter(x => x.categoryId !== d.id);
   } else S.pKat.push(d.id);
   drawSkills();
 };
 ACT.pSvc = (d, el) => {
-  if (el.checked) { if (S.pSvc.indexOf(d.id) < 0) S.pSvc.push(d.id); }
-  else S.pSvc = S.pSvc.filter(x => x !== d.id);
+  if (!el.checked) {
+    const kunci = (S.pTerkunci || {})['svc:' + d.id];
+    if (kunci && kunci.length) {
+      el.checked = true;
+      return toast('Keahlian ini masih dipakai pesanan berjalan (' + kunci.join(', ') + '). Belum bisa dilepas.', 'err');
+    }
+    S.pSvc = S.pSvc.filter(x => x !== d.id);
+  } else if (S.pSvc.indexOf(d.id) < 0) S.pSvc.push(d.id);
+  updateKeahlianPrev();
 };
 ACT.pUsulAdd = d => {
   const nama = ($('#us_' + d.id).value || '').trim();
@@ -1703,7 +1757,6 @@ ACT.areaReq = () => formModal({
   }
 });
 
-// [Lanjut ke Bagian 4: admin, pengaturan, logo, PWA, dan inisialisasi]
 // ============================================================
 // BAGIAN 4 — Admin, pengaturan, logo, PWA, dan inisialisasi
 // ============================================================
